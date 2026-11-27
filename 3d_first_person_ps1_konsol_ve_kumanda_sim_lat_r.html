@@ -1,0 +1,1469 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>3D First-Person PS1 SCPH-1001 & DualShock Simulator</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;600;800&family=JetBrains+Mono:wght@500;700&display=swap');
+
+        * {
+            box-sizing: border-box;
+            user-select: none;
+            -webkit-user-select: none;
+            touch-action: none;
+        }
+
+        body, html {
+            margin: 0;
+            padding: 0;
+            width: 100%;
+            height: 100%;
+            overflow: hidden;
+            font-family: 'Inter', sans-serif;
+            background-color: #090d16;
+        }
+
+        #game-canvas {
+            display: block;
+            width: 100%;
+            height: 100%;
+        }
+
+        .crosshair {
+            position: fixed;
+            top: 50%;
+            left: 50%;
+            width: 6px;
+            height: 6px;
+            background: rgba(255, 255, 255, 0.88);
+            border: 1px solid rgba(0, 0, 0, 0.65);
+            border-radius: 50%;
+            transform: translate(-50%, -50%);
+            pointer-events: none;
+            z-index: 10;
+            transition: opacity 0.25s ease, transform 0.25s ease;
+        }
+
+        .crosshair.hidden-mode {
+            opacity: 0;
+            transform: translate(-50%, -50%) scale(0.3);
+        }
+
+        .hud-panel {
+            background: rgba(15, 23, 42, 0.74);
+            backdrop-filter: blur(12px);
+            -webkit-backdrop-filter: blur(12px);
+            border: 1px solid rgba(255, 255, 255, 0.16);
+            box-shadow: 0 8px 32px rgba(0, 0, 0, 0.35);
+        }
+
+        #joystick-zone {
+            position: fixed;
+            bottom: 28px;
+            left: 28px;
+            width: 116px;
+            height: 116px;
+            border-radius: 50%;
+            background: rgba(255, 255, 255, 0.08);
+            border: 2px solid rgba(255, 255, 255, 0.25);
+            display: none;
+            z-index: 20;
+        }
+
+        #joystick-knob {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            width: 46px;
+            height: 46px;
+            margin-top: -23px;
+            margin-left: -23px;
+            border-radius: 50%;
+            background: rgba(168, 85, 247, 0.85);
+            box-shadow: 0 0 15px rgba(168, 85, 247, 0.6);
+            pointer-events: none;
+        }
+
+        @media (pointer: coarse), (max-width: 768px) {
+            #joystick-zone.walk-visible {
+                display: block;
+            }
+        }
+    </style>
+</head>
+<body>
+
+    <!-- Merkez Nişangah -->
+    <div id="crosshair" class="crosshair"></div>
+
+    <!-- Başlangıç Rehberi -->
+    <div id="start-overlay" class="fixed inset-0 z-40 flex items-center justify-center bg-slate-950/85 backdrop-blur-md transition-opacity duration-300">
+        <div class="hud-panel max-w-lg w-11/12 p-7 rounded-2xl text-center text-white">
+            <div class="inline-flex items-center justify-center w-16 h-16 rounded-2xl bg-purple-500/20 border border-purple-400/40 text-purple-300 mb-3 shadow-lg shadow-purple-500/20">
+                <svg class="w-9 h-9" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M14.752 11.168l-3.197-2.132A1 1 0 0010 9.87v4.263a1 1 0 001.555.832l3.197-2.132a1 1 0 000-1.664z"></path>
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M21 12a9 9 0 11-18 0 9 9 0 0118 0z"></path>
+                </svg>
+            </div>
+            <h1 class="text-2xl font-extrabold tracking-tight mb-1">PLAYSTATION 1 SCPH-1001 // 3D FPS</h1>
+            <p class="text-slate-300 text-xs mb-5 leading-relaxed">
+                Açık alanda gezinin, DualShock kumandasını elinizde tutun, 3D PS1 konsolunun kapağını açıp CD değiştirin ve CRT ekranda BIOS ile retro oyunları oynayın!
+            </p>
+
+            <div class="grid grid-cols-2 gap-2.5 text-left text-xs mb-6 bg-slate-950/60 p-4 rounded-xl border border-white/10">
+                <div>
+                    <span class="text-purple-300 font-bold block">YÜRÜME & BAKIŞ</span>
+                    <span class="text-slate-300">WASD + Fare (veya Joystick)</span>
+                </div>
+                <div>
+                    <span class="text-purple-300 font-bold block">KUMANDA ODAĞI</span>
+                    <span class="text-slate-300">[E] Kumandayı Tut / Bırak</span>
+                </div>
+                <div>
+                    <span class="text-purple-300 font-bold block">EKRAN ODAĞI & CD</span>
+                    <span class="text-slate-300">[V] TV/CRT Odak | [O] CD Kapağı</span>
+                </div>
+                <div>
+                    <span class="text-purple-300 font-bold block">KUMANDA TUŞLARI</span>
+                    <span class="text-slate-300">Oklar/WASD, Z:×, X:○, A:□, S:△</span>
+                </div>
+            </div>
+
+            <button id="start-btn" class="w-full py-3.5 px-6 bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-500 hover:to-indigo-500 text-white font-bold rounded-xl shadow-lg shadow-purple-500/30 transition transform active:scale-95 cursor-pointer">
+                SİMÜLASYONU BAŞLAT
+            </button>
+        </div>
+    </div>
+
+    <!-- Üst HUD Barı -->
+    <div class="fixed top-3 left-3 right-3 z-20 flex flex-wrap items-center justify-between gap-2 pointer-events-none">
+        <div class="hud-panel px-3.5 py-2 rounded-xl text-white text-xs font-mono flex items-center gap-3 pointer-events-auto">
+            <div class="flex items-center gap-2">
+                <span id="power-led" class="w-2.5 h-2.5 rounded-full bg-slate-500"></span>
+                <span class="font-bold text-slate-100">SCPH-1001</span>
+            </div>
+            <div class="text-slate-500">|</div>
+            <div id="disc-badge" class="text-purple-300">CD: RIDGE RACER NEO</div>
+            <div class="text-slate-500 hidden sm:block">|</div>
+            <div id="coords-display" class="text-emerald-300 hidden sm:block">X: 0.0 Z: 5.5</div>
+        </div>
+
+        <div class="flex flex-wrap items-center gap-2 pointer-events-auto">
+            <button id="btn-sound" class="hud-panel hover:bg-slate-800/80 active:scale-95 text-white px-3 py-2 rounded-xl text-xs font-semibold cursor-pointer" title="Sesi Aç/Kapat">
+                <span id="sound-icon">🔊</span>
+            </button>
+            <button id="btn-power" class="hud-panel hover:bg-slate-800/80 active:scale-95 text-white px-3 py-2 rounded-xl text-xs font-semibold cursor-pointer">
+                <span>⚡ Güç [P]</span>
+            </button>
+            <button id="btn-lid" class="hud-panel hover:bg-slate-800/80 active:scale-95 text-white px-3 py-2 rounded-xl text-xs font-semibold cursor-pointer">
+                <span id="lid-label">💿 Kapağı Aç [O]</span>
+            </button>
+            <button id="btn-swap-cd" class="hud-panel hover:bg-slate-800/80 active:scale-95 text-amber-300 px-3 py-2 rounded-xl text-xs font-semibold cursor-pointer">
+                <span>🔄 CD Değiştir [C]</span>
+            </button>
+            <button id="btn-tv-focus" class="hud-panel hover:bg-slate-800/80 active:scale-95 text-sky-300 px-3 py-2 rounded-xl text-xs font-semibold cursor-pointer">
+                <span id="tv-label">📺 TV Odak [V]</span>
+            </button>
+            <button id="btn-pad-mode" class="bg-purple-600/90 hover:bg-purple-500 border border-purple-300/40 shadow-lg shadow-purple-500/25 active:scale-95 text-white px-3.5 py-2 rounded-xl text-xs font-bold cursor-pointer">
+                <span id="pad-label">🎮 Kumandayı Tut [E]</span>
+            </button>
+        </div>
+    </div>
+
+    <!-- Alt DualShock Sanal Tuş Barı (Kumanda Modunda veya Dokunmatik Cihazlarda) -->
+    <div id="pad-controls-bar" class="hidden fixed bottom-3 left-3 right-3 z-20 flex flex-col items-center pointer-events-none">
+        <div class="w-full max-w-2xl flex items-center justify-between px-2 pointer-events-auto md:opacity-80 hover:opacity-100 transition">
+            <!-- Sol D-Pad -->
+            <div class="grid grid-cols-3 gap-1 w-28 h-28 bg-slate-900/60 backdrop-blur-md p-1.5 rounded-full border border-white/15">
+                <div></div>
+                <button data-pbtn="up" class="p-touch-btn bg-white/10 active:bg-purple-500/60 rounded-lg text-white font-bold text-xs flex items-center justify-center">▲</button>
+                <div></div>
+                <button data-pbtn="left" class="p-touch-btn bg-white/10 active:bg-purple-500/60 rounded-lg text-white font-bold text-xs flex items-center justify-center">◀</button>
+                <div class="flex items-center justify-center text-[9px] text-slate-400 font-mono">D-PAD</div>
+                <button data-pbtn="right" class="p-touch-btn bg-white/10 active:bg-purple-500/60 rounded-lg text-white font-bold text-xs flex items-center justify-center">▶</button>
+                <div></div>
+                <button data-pbtn="down" class="p-touch-btn bg-white/10 active:bg-purple-500/60 rounded-lg text-white font-bold text-xs flex items-center justify-center">▼</button>
+                <div></div>
+            </div>
+
+            <!-- Orta Sistem Tuşları -->
+            <div class="flex items-center gap-2 bg-slate-900/60 backdrop-blur-md px-3 py-2 rounded-full border border-white/15 text-[11px] font-bold">
+                <button data-pbtn="select" class="p-touch-btn px-2.5 py-1 rounded bg-white/10 active:bg-slate-600 text-slate-200">SELECT</button>
+                <button data-pbtn="analog" class="p-touch-btn px-2.5 py-1 rounded bg-rose-500/30 active:bg-rose-500 text-rose-200">ANALOG</button>
+                <button data-pbtn="start" class="p-touch-btn px-2.5 py-1 rounded bg-white/10 active:bg-slate-600 text-slate-200">START</button>
+            </div>
+
+            <!-- Sağ △ ○ × □ Tuşları -->
+            <div class="grid grid-cols-3 gap-1 w-28 h-28 bg-slate-900/60 backdrop-blur-md p-1.5 rounded-full border border-white/15">
+                <div></div>
+                <button data-pbtn="triangle" class="p-touch-btn bg-white/10 active:bg-emerald-500/60 rounded-full text-emerald-400 font-bold text-sm flex items-center justify-center">△</button>
+                <div></div>
+                <button data-pbtn="square" class="p-touch-btn bg-white/10 active:bg-pink-500/60 rounded-full text-pink-400 font-bold text-sm flex items-center justify-center">□</button>
+                <button data-pbtn="r1" class="p-touch-btn bg-white/10 active:bg-purple-500/60 rounded-full text-purple-200 font-bold text-[10px] flex items-center justify-center">R1</button>
+                <button data-pbtn="circle" class="p-touch-btn bg-white/10 active:bg-rose-500/60 rounded-full text-rose-400 font-bold text-sm flex items-center justify-center">○</button>
+                <div></div>
+                <button data-pbtn="cross" class="p-touch-btn bg-white/10 active:bg-blue-500/60 rounded-full text-blue-400 font-bold text-sm flex items-center justify-center">×</button>
+                <div></div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Mobil Yürüme Joystick -->
+    <div id="joystick-zone" class="walk-visible">
+        <div id="joystick-knob"></div>
+    </div>
+
+    <canvas id="game-canvas"></canvas>
+
+    <script>
+        /**
+         * ============================================================================
+         * 1. WEB AUDIO API RETRO PS1 & CHIPTUNE SES MOTORU
+         * ============================================================================
+         */
+        class PS1Audio {
+            constructor() {
+                this.ctx = null;
+                this.muted = false;
+            }
+
+            init() {
+                if (!this.ctx) {
+                    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+                    this.ctx = new AudioCtx();
+                }
+                if (this.ctx.state === 'suspended') {
+                    this.ctx.resume();
+                }
+            }
+
+            toggleMute() {
+                this.muted = !this.muted;
+                return this.muted;
+            }
+
+            tone(freq, type = 'square', dur = 0.08, vol = 0.09, slideTo = null) {
+                if (this.muted || !this.ctx) return;
+                try {
+                    const now = this.ctx.currentTime;
+                    const osc = this.ctx.createOscillator();
+                    const gain = this.ctx.createGain();
+                    osc.type = type;
+                    osc.frequency.setValueAtTime(freq, now);
+                    if (slideTo) osc.frequency.exponentialRampToValueAtTime(slideTo, now + dur);
+                    gain.gain.setValueAtTime(vol, now);
+                    gain.gain.exponentialRampToValueAtTime(0.001, now + dur);
+                    osc.connect(gain);
+                    gain.connect(this.ctx.destination);
+                    osc.start(now);
+                    osc.stop(now + dur);
+                } catch (e) {}
+            }
+
+            playButtonClick() {
+                this.tone(740, 'triangle', 0.04, 0.1, 340);
+            }
+
+            playMechSwitch() {
+                this.tone(240, 'square', 0.06, 0.11, 110);
+            }
+
+            playDiscSpin() {
+                this.tone(130, 'sawtooth', 0.25, 0.05, 310);
+            }
+
+            playBiosChime() {
+                // İkonik PS1 başlangıç akoru benzeri atmosferik tonlar
+                this.tone(261.63, 'sine', 1.4, 0.09);
+                setTimeout(() => this.tone(392.00, 'sine', 1.3, 0.08), 160);
+                setTimeout(() => this.tone(523.25, 'triangle', 1.5, 0.07), 340);
+            }
+
+            playLaser() {
+                this.tone(980, 'square', 0.08, 0.08, 210);
+            }
+
+            playScore() {
+                this.tone(660, 'square', 0.07, 0.09);
+                setTimeout(() => this.tone(990, 'square', 0.12, 0.09), 65);
+            }
+
+            playCrash() {
+                this.tone(140, 'sawtooth', 0.22, 0.14, 42);
+            }
+        }
+
+        const sfx = new PS1Audio();
+
+        /**
+         * ============================================================================
+         * 2. SİMÜLASYON DURUMU VE KONFİGÜRASYON
+         * ============================================================================
+         */
+        const CONFIG = {
+            PLAYER_HEIGHT: 1.7,
+            MOVE_SPEED: 6.5,
+            WORLD_SIZE: 120,
+            LOOK_SENSITIVITY: 0.0022,
+            BOB_SPEED: 10,
+            BOB_AMOUNT: 0.032
+        };
+
+        const DISCS = [
+            { id: 'racer', title: 'RIDGE RACER NEO', genre: 'PS1 Low-Poly Arcade Racer', color: '#38bdf8' },
+            { id: 'shooter', title: 'OMEGA STARFIGHTER', genre: 'PS1 Space Shooter', color: '#f472b6' }
+        ];
+
+        const state = {
+            isPlaying: false,
+            padFocused: false,
+            tvFocused: false,
+            powerOn: false,
+            lidOpen: false,
+            currentDiscIdx: 0,
+            analogMode: true,
+            moveForward: false,
+            moveBackward: false,
+            moveLeft: false,
+            moveRight: false,
+            joystickVector: { x: 0, y: 0 },
+            yaw: 0,
+            pitch: 0,
+            bobTimer: 0,
+            padLerp: 0,
+            lidLerp: 0,
+            tvFocusLerp: 0,
+            time: 0,
+            padYawOffset: 0,
+            padPitchOffset: 0
+        };
+
+        const padInput = {
+            up: 0, down: 0, left: 0, right: 0,
+            triangle: 0, circle: 0, cross: 0, square: 0,
+            select: 0, start: 0, l1: 0, r1: 0,
+            leftStickX: 0, leftStickY: 0,
+            rightStickX: 0, rightStickY: 0
+        };
+
+        const ps1System = {
+            bootTimer: 0,
+            phase: 'off', // 'off' | 'bios' | 'game'
+            racer: {
+                laneX: 0, // -1 .. +1
+                speed: 0,
+                score: 0,
+                roadOffset: 0,
+                obstacles: [{ z: 95, lane: -0.6 }, { z: 145, lane: 0.5 }],
+                gameOver: false
+            },
+            shooter: {
+                shipX: 480,
+                shipY: 420,
+                lasers: [],
+                enemies: [
+                    { x: 240, y: 110, vx: 95, alive: true },
+                    { x: 480, y: 155, vx: -115, alive: true },
+                    { x: 720, y: 110, vx: 85, alive: true }
+                ],
+                score: 0,
+                cooldown: 0
+            }
+        };
+
+        /**
+         * ============================================================================
+         * 3. THREE.JS SAHNE, IŞIKLAR, ÇEVRE VE TV/CRT EKRANI
+         * ============================================================================
+         */
+        const canvas = document.getElementById('game-canvas');
+        const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+        renderer.shadowMap.enabled = true;
+        renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+        renderer.toneMapping = THREE.ACESFilmicToneMapping;
+        renderer.toneMappingExposure = 1.08;
+
+        const scene = new THREE.Scene();
+        scene.background = new THREE.Color(0x87ceeb);
+        scene.fog = new THREE.FogExp2(0x87ceeb, 0.008);
+
+        const camera = new THREE.PerspectiveCamera(65, window.innerWidth / window.innerHeight, 0.04, 300);
+        camera.position.set(0, CONFIG.PLAYER_HEIGHT, 5.2);
+        camera.rotation.order = 'YXZ';
+        scene.add(camera);
+
+        // TV Ekran Canvas & Texture (960x544)
+        const tvCanvas = document.createElement('canvas');
+        tvCanvas.width = 960;
+        tvCanvas.height = 544;
+        const tvCtx = tvCanvas.getContext('2d');
+        const tvTexture = new THREE.CanvasTexture(tvCanvas);
+        tvTexture.minFilter = THREE.LinearFilter;
+        tvTexture.magFilter = THREE.LinearFilter;
+
+        let tvScreenMesh;
+        let tvGlowLight;
+        let consoleGroup, lidPivot, cdDiscMesh, powerBtnMesh, openBtnMesh, resetBtnMesh, powerLedMesh;
+        let padGroup;
+        const padMeshes = {};
+
+        function setupLighting() {
+            const hemi = new THREE.HemisphereLight(0xe0f2fe, 0x3f6212, 0.82);
+            hemi.position.set(0, 50, 0);
+            scene.add(hemi);
+
+            const dir = new THREE.DirectionalLight(0xfffbeb, 1.35);
+            dir.position.set(32, 58, 26);
+            dir.castShadow = true;
+            dir.shadow.mapSize.width = 2048;
+            dir.shadow.mapSize.height = 2048;
+            dir.shadow.camera.near = 1;
+            dir.shadow.camera.far = 160;
+            const d = 65;
+            dir.shadow.camera.left = -d;
+            dir.shadow.camera.right = d;
+            dir.shadow.camera.top = d;
+            dir.shadow.camera.bottom = -d;
+            dir.shadow.bias = -0.0005;
+            scene.add(dir);
+        }
+
+        function buildEnvironment() {
+            // Izgaralı Çim Zemin
+            const c = document.createElement('canvas');
+            c.width = 512;
+            c.height = 512;
+            const ctx = c.getContext('2d');
+            ctx.fillStyle = '#4d7c0f';
+            ctx.fillRect(0, 0, 512, 512);
+
+            for (let i = 0; i < 4200; i++) {
+                ctx.fillStyle = Math.random() > 0.5 ? 'rgba(132, 204, 22, 0.16)' : 'rgba(20, 83, 45, 0.16)';
+                ctx.fillRect(Math.random() * 512, Math.random() * 512, 3, 3);
+            }
+
+            ctx.strokeStyle = 'rgba(255, 255, 255, 0.12)';
+            ctx.lineWidth = 2;
+            ctx.strokeRect(0, 0, 512, 512);
+            ctx.beginPath();
+            ctx.moveTo(256, 0); ctx.lineTo(256, 512);
+            ctx.moveTo(0, 256); ctx.lineTo(512, 256);
+            ctx.stroke();
+
+            const groundTex = new THREE.CanvasTexture(c);
+            groundTex.wrapS = THREE.RepeatWrapping;
+            groundTex.wrapT = THREE.RepeatWrapping;
+            groundTex.repeat.set(60, 60);
+            groundTex.anisotropy = 8;
+
+            const ground = new THREE.Mesh(
+                new THREE.PlaneGeometry(CONFIG.WORLD_SIZE, CONFIG.WORLD_SIZE),
+                new THREE.MeshStandardMaterial({ map: groundTex, roughness: 0.85, metalness: 0.05 })
+            );
+            ground.rotation.x = -Math.PI / 2;
+            ground.receiveShadow = true;
+            scene.add(ground);
+
+            // Çevre Sınır Bariyerleri
+            const half = CONFIG.WORLD_SIZE / 2;
+            const barrierMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.6 });
+            const capMat = new THREE.MeshStandardMaterial({ color: 0xa855f7, emissive: 0x7e22ce, emissiveIntensity: 0.35 });
+
+            [-half, half].forEach(z => {
+                const rail = new THREE.Mesh(new THREE.BoxGeometry(CONFIG.WORLD_SIZE, 0.25, 0.2), barrierMat);
+                rail.position.set(0, 1.0, z);
+                rail.castShadow = true;
+                scene.add(rail);
+            });
+            [-half, half].forEach(x => {
+                const rail = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.25, CONFIG.WORLD_SIZE), barrierMat);
+                rail.position.set(x, 1.0, 0);
+                rail.castShadow = true;
+                scene.add(rail);
+            });
+
+            const postGeo = new THREE.BoxGeometry(0.6, 2.2, 0.6);
+            for (let i = -half; i <= half; i += 15) {
+                [[i, -half], [i, half], [-half, i], [half, i]].forEach(([px, pz]) => {
+                    const post = new THREE.Mesh(postGeo, barrierMat);
+                    post.position.set(px, 1.1, pz);
+                    post.castShadow = true;
+                    scene.add(post);
+
+                    const cap = new THREE.Mesh(new THREE.BoxGeometry(0.66, 0.15, 0.66), capMat);
+                    cap.position.set(px, 2.25, pz);
+                    scene.add(cap);
+                });
+            }
+
+            // Oyun İstasyonu: Sehpa, 3D CRT/LCD Ekran ve Klasik PS1 (SCPH-1001) Konsolu
+            buildGamingStation();
+        }
+
+        function buildGamingStation() {
+            const deskMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.55, metalness: 0.2 });
+            const trimMat = new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.4 });
+
+            // Sehpa (Z = 0.8 noktasında, oyuncu Z = 5.2'den bakar)
+            const deskTop = new THREE.Mesh(new THREE.BoxGeometry(3.2, 0.14, 1.4), deskMat);
+            deskTop.position.set(0, 0.82, 0.8);
+            deskTop.castShadow = true;
+            deskTop.receiveShadow = true;
+            scene.add(deskTop);
+
+            [[-1.4, 0.25], [1.4, 0.25], [-1.4, 1.35], [1.4, 1.35]].forEach(([lx, lz]) => {
+                const leg = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.82, 0.14), trimMat);
+                leg.position.set(lx, 0.41, lz);
+                leg.castShadow = true;
+                scene.add(leg);
+            });
+
+            // Ekran Monitörü / CRT Gövdesi
+            const tvGroup = new THREE.Group();
+            tvGroup.position.set(0, 1.66, 0.45);
+            scene.add(tvGroup);
+
+            const tvCase = new THREE.Mesh(new THREE.BoxGeometry(2.35, 1.45, 0.28), new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.35 }));
+            tvCase.castShadow = true;
+            tvGroup.add(tvCase);
+
+            const tvStand = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.22, 0.35), trimMat);
+            tvStand.position.set(0, -0.78, 0);
+            tvGroup.add(tvStand);
+
+            tvScreenMesh = new THREE.Mesh(
+                new THREE.PlaneGeometry(2.16, 1.24),
+                new THREE.MeshStandardMaterial({
+                    map: tvTexture,
+                    emissiveMap: tvTexture,
+                    emissive: new THREE.Color(0xffffff),
+                    emissiveIntensity: 0.15,
+                    roughness: 0.12
+                })
+            );
+            tvScreenMesh.name = 'PS1_TV_SCREEN';
+            tvScreenMesh.position.set(0, 0.03, 0.145);
+            tvGroup.add(tvScreenMesh);
+
+            tvGlowLight = new THREE.PointLight(0x38bdf8, 0.0, 4.5);
+            tvGlowLight.position.set(0, 1.65, 0.95);
+            scene.add(tvGlowLight);
+
+            // Klasik Gri PS1 (SCPH-1001) Konsolu
+            consoleGroup = new THREE.Group();
+            consoleGroup.position.set(0, 0.89, 1.15);
+            scene.add(consoleGroup);
+
+            const ps1GreyMat = new THREE.MeshStandardMaterial({ color: 0xcbd5e1, roughness: 0.38, metalness: 0.08 });
+            const ps1DarkGreyMat = new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.45 });
+            const ps1SlotMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.6 });
+
+            // Ana Kasa Gövdesi
+            const baseBody = new THREE.Mesh(new THREE.BoxGeometry(0.76, 0.11, 0.56), ps1GreyMat);
+            baseBody.position.y = 0.055;
+            baseBody.castShadow = true;
+            baseBody.receiveShadow = true;
+            consoleGroup.add(baseBody);
+
+            // Ön Kısım Memory Card & Kontrolcü Port Şeridi
+            const frontFace = new THREE.Mesh(new THREE.BoxGeometry(0.74, 0.075, 0.04), ps1DarkGreyMat);
+            frontFace.position.set(0, 0.042, 0.275);
+            consoleGroup.add(frontFace);
+
+            // 2 Memory Card Yuvası + 2 Kontrolcü Portu
+            [-0.22, -0.10, 0.10, 0.22].forEach((px, idx) => {
+                const port = new THREE.Mesh(
+                    new THREE.BoxGeometry(idx < 2 ? 0.065 : 0.085, 0.032, 0.02),
+                    ps1SlotMat
+                );
+                port.position.set(px, 0.042, 0.292);
+                consoleGroup.add(port);
+            });
+
+            // Ön Fiziksel Butonlar: POWER, OPEN, RESET
+            const btnGeo = new THREE.BoxGeometry(0.065, 0.026, 0.042);
+            powerBtnMesh = new THREE.Mesh(btnGeo, ps1GreyMat);
+            powerBtnMesh.name = 'PS1_POWER_BTN';
+            powerBtnMesh.position.set(-0.24, 0.115, 0.22);
+            consoleGroup.add(powerBtnMesh);
+
+            openBtnMesh = new THREE.Mesh(btnGeo, ps1GreyMat);
+            openBtnMesh.name = 'PS1_OPEN_BTN';
+            openBtnMesh.position.set(-0.14, 0.115, 0.22);
+            consoleGroup.add(openBtnMesh);
+
+            resetBtnMesh = new THREE.Mesh(new THREE.BoxGeometry(0.052, 0.024, 0.038), ps1GreyMat);
+            resetBtnMesh.name = 'PS1_RESET_BTN';
+            resetBtnMesh.position.set(0.25, 0.115, 0.22);
+            consoleGroup.add(resetBtnMesh);
+
+            // Yeşil Güç LED'i
+            powerLedMesh = new THREE.Mesh(
+                new THREE.SphereGeometry(0.008, 12, 12),
+                new THREE.MeshBasicMaterial({ color: 0x334155 })
+            );
+            powerLedMesh.position.set(-0.30, 0.115, 0.23);
+            consoleGroup.add(powerLedMesh);
+
+            // İç CD Tepsisi Yuvası & Dönen CD Diski
+            const trayWell = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.18, 0.012, 32), ps1SlotMat);
+            trayWell.position.set(0.03, 0.112, -0.02);
+            consoleGroup.add(trayWell);
+
+            cdDiscMesh = new THREE.Mesh(
+                new THREE.CylinderGeometry(0.155, 0.155, 0.004, 36),
+                new THREE.MeshStandardMaterial({ color: 0x38bdf8, roughness: 0.12, metalness: 0.85 })
+            );
+            cdDiscMesh.position.set(0.03, 0.119, -0.02);
+            consoleGroup.add(cdDiscMesh);
+
+            // Menteşeli Açılır CD Kapağı (Lid)
+            lidPivot = new THREE.Group();
+            lidPivot.position.set(0.03, 0.112, -0.22);
+            consoleGroup.add(lidPivot);
+
+            const lidPanel = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.014, 0.40), ps1GreyMat);
+            lidPanel.name = 'PS1_CD_LID';
+            lidPanel.position.set(0, 0.005, 0.20);
+            lidPanel.castShadow = true;
+            lidPivot.add(lidPanel);
+        }
+
+        /**
+         * ============================================================================
+         * 4. BİRİNCİ ŞAHIS 3D DUALSHOCK KONTROLCÜ MODELİ
+         * ============================================================================
+         */
+        function createLabelSprite(text, color = '#ffffff', size = 0.012) {
+            const c = document.createElement('canvas');
+            c.width = 128;
+            c.height = 128;
+            const ctx = c.getContext('2d');
+            ctx.fillStyle = color;
+            ctx.font = 'bold 76px Inter, sans-serif';
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.fillText(text, 64, 66);
+            const tex = new THREE.CanvasTexture(c);
+            const m = new THREE.Mesh(
+                new THREE.PlaneGeometry(size, size),
+                new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false })
+            );
+            return m;
+        }
+
+        function buildDualShockController() {
+            padGroup = new THREE.Group();
+
+            const shellMat = new THREE.MeshStandardMaterial({ color: 0xcbd5e1, roughness: 0.35, metalness: 0.08 });
+            const darkMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.55 });
+            const stickMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.85 });
+
+            // Orta Gövde
+            const centerHull = new THREE.Mesh(new THREE.BoxGeometry(0.145, 0.055, 0.032), shellMat);
+            centerHull.castShadow = true;
+            padGroup.add(centerHull);
+
+            // Sol ve Sağ Ergonomik Tutamaç Kolları
+            [-1, 1].forEach(side => {
+                const grip = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.015, 0.105, 20), shellMat);
+                grip.position.set(side * 0.068, -0.048, 0.004);
+                grip.rotation.z = side * 0.34;
+                grip.rotation.x = 0.16;
+                grip.castShadow = true;
+                padGroup.add(grip);
+            });
+
+            const frontZ = 0.017;
+
+            // Sol D-Pad Tuşları
+            const dpadDirs = [
+                { k: 'up', dx: 0, dy: 0.011 },
+                { k: 'down', dx: 0, dy: -0.011 },
+                { k: 'left', dx: -0.011, dy: 0 },
+                { k: 'right', dx: 0.011, dy: 0 }
+            ];
+            dpadDirs.forEach(d => {
+                const m = new THREE.Mesh(new THREE.BoxGeometry(0.0085, 0.0085, 0.005), darkMat);
+                m.position.set(-0.048 + d.dx, 0.008 + d.dy, frontZ);
+                m.userData.baseZ = frontZ;
+                padMeshes[d.k] = m;
+                padGroup.add(m);
+            });
+
+            // Sağ △ ○ × □ Tuşları
+            const faceBtns = [
+                { k: 'triangle', sym: '△', dx: 0, dy: 0.012, col: '#34d399' },
+                { k: 'circle', sym: '○', dx: 0.012, dy: 0, col: '#f87171' },
+                { k: 'cross', sym: '×', dx: 0, dy: -0.012, col: '#60a5fa' },
+                { k: 'square', sym: '□', dx: -0.012, dy: 0, col: '#f472b6' }
+            ];
+            const fGeo = new THREE.CylinderGeometry(0.0048, 0.0048, 0.005, 16);
+            fGeo.rotateX(Math.PI / 2);
+
+            faceBtns.forEach(b => {
+                const m = new THREE.Mesh(fGeo, darkMat);
+                m.position.set(0.048 + b.dx, 0.008 + b.dy, frontZ);
+                m.userData.baseZ = frontZ;
+                const sp = createLabelSprite(b.sym, b.col, 0.0085);
+                sp.position.z = 0.003;
+                m.add(sp);
+                padMeshes[b.k] = m;
+                padGroup.add(m);
+            });
+
+            // İkili Analog Çubuklar
+            function addStick(name, x, y) {
+                const pivot = new THREE.Group();
+                pivot.position.set(x, y, frontZ);
+                const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.004, 0.004, 0.009, 12), darkMat);
+                stem.rotation.x = Math.PI / 2;
+                stem.position.z = 0.0045;
+                pivot.add(stem);
+
+                const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.010, 0.009, 0.0035, 20), stickMat);
+                cap.rotation.x = Math.PI / 2;
+                cap.position.z = 0.0095;
+                pivot.add(cap);
+
+                padMeshes[name] = pivot;
+                padGroup.add(pivot);
+            }
+            addStick('leftStick', -0.024, -0.013);
+            addStick('rightStick', 0.024, -0.013);
+
+            // Orta ANALOG tuşu
+            const analogBtn = new THREE.Mesh(new THREE.BoxGeometry(0.012, 0.006, 0.004), new THREE.MeshStandardMaterial({ color: 0xe11d48 }));
+            analogBtn.position.set(0, -0.008, frontZ);
+            analogBtn.userData.baseZ = frontZ;
+            padMeshes.analog = analogBtn;
+            padGroup.add(analogBtn);
+
+            // L1 / R1 Omuz Tuşları
+            const trigGeo = new THREE.BoxGeometry(0.036, 0.007, 0.018);
+            const l1 = new THREE.Mesh(trigGeo, darkMat);
+            l1.position.set(-0.052, 0.029, 0.002);
+            l1.userData.baseY = 0.029;
+            padMeshes.l1 = l1;
+            padGroup.add(l1);
+
+            const r1 = new THREE.Mesh(trigGeo, darkMat);
+            r1.position.set(0.052, 0.029, 0.002);
+            r1.userData.baseY = 0.029;
+            padMeshes.r1 = r1;
+            padGroup.add(r1);
+
+            camera.add(padGroup);
+        }
+
+        /**
+         * ============================================================================
+         * 5. PS1 BIOS AÇILIŞI VE OYNANABİLİR RETRO MİNİ OYUNLAR
+         * ============================================================================
+         */
+        function powerOnConsole() {
+            state.powerOn = true;
+            powerLedMesh.material.color.setHex(0x22c55e);
+            tvScreenMesh.material.emissiveIntensity = 0.95;
+            tvGlowLight.intensity = 0.65;
+
+            if (state.lidOpen) {
+                ps1System.phase = 'bios';
+                ps1System.bootTimer = 0;
+            } else {
+                ps1System.phase = 'bios';
+                ps1System.bootTimer = 0;
+                sfx.playBiosChime();
+                sfx.playDiscSpin();
+            }
+        }
+
+        function powerOffConsole() {
+            state.powerOn = false;
+            ps1System.phase = 'off';
+            powerLedMesh.material.color.setHex(0x334155);
+            tvScreenMesh.material.emissiveIntensity = 0.12;
+            tvGlowLight.intensity = 0;
+        }
+
+        function resetConsole() {
+            if (!state.powerOn) return;
+            sfx.playMechSwitch();
+            ps1System.phase = 'bios';
+            ps1System.bootTimer = 0;
+            ps1System.racer.score = 0;
+            ps1System.racer.laneX = 0;
+            ps1System.racer.gameOver = false;
+            ps1System.shooter.score = 0;
+            sfx.playBiosChime();
+        }
+
+        function toggleCdLid() {
+            state.lidOpen = !state.lidOpen;
+            sfx.playMechSwitch();
+            document.getElementById('lid-label').textContent = state.lidOpen ? '💿 Kapağı Kapat [O]' : '💿 Kapağı Aç [O]';
+
+            if (!state.lidOpen && state.powerOn) {
+                // Kapak kapandığında yeni diski okut ve BIOS'a dön
+                sfx.playDiscSpin();
+                sfx.playBiosChime();
+                ps1System.phase = 'bios';
+                ps1System.bootTimer = 0;
+                ps1System.racer.gameOver = false;
+                ps1System.racer.score = 0;
+                ps1System.shooter.score = 0;
+            }
+        }
+
+        function swapDisc() {
+            state.currentDiscIdx = (state.currentDiscIdx + 1) % DISCS.length;
+            const disc = DISCS[state.currentDiscIdx];
+            document.getElementById('disc-badge').textContent = `CD: ${disc.title}`;
+            cdDiscMesh.material.color.set(disc.color);
+            sfx.playDiscSpin();
+
+            if (!state.lidOpen && state.powerOn) {
+                ps1System.phase = 'bios';
+                ps1System.bootTimer = 0;
+                sfx.playBiosChime();
+            }
+        }
+
+        function handlePadButton(btn) {
+            if (padInput.hasOwnProperty(btn)) {
+                padInput[btn] = 1;
+            }
+            if (btn === 'analog') {
+                state.analogMode = !state.analogMode;
+                sfx.playMechSwitch();
+                return;
+            }
+            sfx.playButtonClick();
+
+            if (!state.powerOn) return;
+
+            const activeDisc = DISCS[state.currentDiscIdx].id;
+
+            if (ps1System.phase === 'bios') {
+                if (btn === 'cross' || btn === 'start') {
+                    ps1System.phase = 'game';
+                    sfx.playScore();
+                }
+                return;
+            }
+
+            if (activeDisc === 'shooter') {
+                if ((btn === 'cross' || btn === 'square' || btn === 'r1') && ps1System.shooter.cooldown <= 0) {
+                    ps1System.shooter.lasers.push({ x: ps1System.shooter.shipX, y: ps1System.shooter.shipY - 18 });
+                    ps1System.shooter.cooldown = 0.22;
+                    sfx.playLaser();
+                }
+            } else if (activeDisc === 'racer' && ps1System.racer.gameOver) {
+                if (btn === 'cross' || btn === 'start') {
+                    ps1System.racer.gameOver = false;
+                    ps1System.racer.score = 0;
+                    ps1System.racer.laneX = 0;
+                    ps1System.racer.obstacles = [{ z: 95, lane: -0.5 }, { z: 145, lane: 0.45 }];
+                }
+            }
+        }
+
+        function updatePS1System(dt) {
+            if (!state.powerOn) return;
+
+            if (state.lidOpen) {
+                cdDiscMesh.rotation.y += dt * 1.5;
+                return;
+            }
+
+            cdDiscMesh.rotation.y += dt * 18;
+
+            if (ps1System.phase === 'bios') {
+                ps1System.bootTimer += dt;
+                if (ps1System.bootTimer > 3.6) {
+                    ps1System.phase = 'game';
+                }
+                return;
+            }
+
+            const activeDisc = DISCS[state.currentDiscIdx].id;
+            const steerInput = (padInput.right || (padInput.leftStickX > 0.2 ? 1 : 0)) -
+                               (padInput.left || (padInput.leftStickX < -0.2 ? 1 : 0));
+
+            if (activeDisc === 'racer') {
+                const r = ps1System.racer;
+                if (!r.gameOver) {
+                    r.laneX = Math.max(-0.82, Math.min(0.82, r.laneX + steerInput * 1.85 * dt));
+                    r.speed = 68;
+                    r.roadOffset += r.speed * dt;
+                    r.score += Math.floor(r.speed * dt * 0.5);
+
+                    r.obstacles.forEach(obs => {
+                        obs.z -= r.speed * dt;
+                        if (obs.z < 14 && obs.z > 2 && Math.abs(obs.lane - r.laneX) < 0.28) {
+                            r.gameOver = true;
+                            sfx.playCrash();
+                        }
+                        if (obs.z < -5) {
+                            obs.z = 115 + Math.random() * 45;
+                            obs.lane = (Math.random() - 0.5) * 1.5;
+                        }
+                    });
+                }
+            } else if (activeDisc === 'shooter') {
+                const s = ps1System.shooter;
+                s.cooldown = Math.max(0, s.cooldown - dt);
+                s.shipX = Math.max(80, Math.min(880, s.shipX + steerInput * 440 * dt));
+
+                s.lasers.forEach(l => l.y -= 620 * dt);
+                s.lasers = s.lasers.filter(l => l.y > 40);
+
+                s.enemies.forEach(en => {
+                    if (!en.alive) return;
+                    en.x += en.vx * dt;
+                    if (en.x < 110 || en.x > 850) en.vx *= -1;
+
+                    s.lasers.forEach(l => {
+                        if (Math.hypot(l.x - en.x, l.y - en.y) < 34) {
+                            en.alive = false;
+                            l.y = -50;
+                            s.score += 100;
+                            sfx.playScore();
+                            setTimeout(() => {
+                                en.alive = true;
+                                en.x = 160 + Math.random() * 640;
+                            }, 900);
+                        }
+                    });
+                });
+            }
+        }
+
+        function renderTVScreen(time) {
+            const ctx = tvCtx;
+            const w = tvCanvas.width;
+            const h = tvCanvas.height;
+
+            if (!state.powerOn) {
+                ctx.fillStyle = '#070a0f';
+                ctx.fillRect(0, 0, w, h);
+                tvTexture.needsUpdate = true;
+                return;
+            }
+
+            if (state.lidOpen) {
+                ctx.fillStyle = '#0f172a';
+                ctx.fillRect(0, 0, w, h);
+                ctx.fillStyle = '#fbbf24';
+                ctx.font = 'bold 34px monospace';
+                ctx.textAlign = 'center';
+                ctx.fillText('DISC COVER OPEN', w / 2, h / 2 - 15);
+                ctx.fillStyle = '#cbd5e1';
+                ctx.font = '20px sans-serif';
+                ctx.fillText('Kapağı kapatmak için [O] veya üstteki butona basın', w / 2, h / 2 + 30);
+                tvTexture.needsUpdate = true;
+                return;
+            }
+
+            if (ps1System.phase === 'bios') {
+                // Klasik siyah/lacivert PS1 BIOS ekranı
+                const grad = ctx.createLinearGradient(0, 0, 0, h);
+                grad.addColorStop(0, '#020617');
+                grad.addColorStop(0.5, '#0f172a');
+                grad.addColorStop(1, '#020617');
+                ctx.fillStyle = grad;
+                ctx.fillRect(0, 0, w, h);
+
+                ctx.fillStyle = '#f8fafc';
+                ctx.font = 'bold 46px Inter, sans-serif';
+                ctx.textAlign = 'center';
+                ctx.fillText('Sony Computer Entertainment', w / 2, h / 2 - 25);
+
+                ctx.fillStyle = '#38bdf8';
+                ctx.font = 'bold 24px monospace';
+                ctx.fillText(`LOADING DISC: ${DISCS[state.currentDiscIdx].title}...`, w / 2, h / 2 + 35);
+
+                ctx.fillStyle = '#94a3b8';
+                ctx.font = '17px sans-serif';
+                ctx.fillText('Oyuna hemen geçmek için [×] tuşuna basın', w / 2, h / 2 + 85);
+            } else {
+                const activeDisc = DISCS[state.currentDiscIdx].id;
+                if (activeDisc === 'racer') {
+                    const r = ps1System.racer;
+                    ctx.fillStyle = '#0284c7';
+                    ctx.fillRect(0, 0, w, h * 0.45);
+                    ctx.fillStyle = '#3f6212';
+                    ctx.fillRect(0, h * 0.45, w, h * 0.55);
+
+                    // Perspektif Yol (PS1 low-poly şeritler)
+                    ctx.fillStyle = '#334155';
+                    ctx.beginPath();
+                    ctx.moveTo(410, h * 0.45);
+                    ctx.lineTo(550, h * 0.45);
+                    ctx.lineTo(860, h);
+                    ctx.lineTo(100, h);
+                    ctx.closePath();
+                    ctx.fill();
+
+                    // Hareketli yol çizgileri
+                    ctx.strokeStyle = '#f8fafc';
+                    ctx.lineWidth = 4;
+                    for (let i = 0; i < 6; i++) {
+                        const t = ((i * 0.18 + (r.roadOffset * 0.015)) % 1);
+                        const y = h * 0.45 + Math.pow(t, 1.5) * (h * 0.55);
+                        ctx.beginPath();
+                        ctx.moveTo(480 - t * 240, y);
+                        ctx.lineTo(480 + t * 240, y);
+                        ctx.stroke();
+                    }
+
+                    // Engeller
+                    r.obstacles.forEach(obs => {
+                        const norm = Math.max(0.05, Math.min(1, 1 - obs.z / 130));
+                        const oy = h * 0.45 + Math.pow(norm, 1.4) * (h * 0.52);
+                        const ox = 480 + obs.lane * (90 + norm * 250);
+                        const ow = 24 + norm * 65;
+                        const oh = 18 + norm * 48;
+                        ctx.fillStyle = '#ef4444';
+                        ctx.fillRect(ox - ow / 2, oy - oh, ow, oh);
+                    });
+
+                    // Oyuncu Aracı
+                    const carX = 480 + r.laneX * 235;
+                    ctx.fillStyle = '#facc15';
+                    ctx.fillRect(carX - 42, h - 95, 84, 42);
+                    ctx.fillStyle = '#0f172a';
+                    ctx.fillRect(carX - 32, h - 85, 64, 18);
+
+                    ctx.fillStyle = '#ffffff';
+                    ctx.font = 'bold 22px monospace';
+                    ctx.textAlign = 'left';
+                    ctx.fillText(`RIDGE RACER NEO // SKOR: ${r.score}`, 28, 42);
+                    ctx.textAlign = 'right';
+                    ctx.fillText('Yön: [◀/▶] veya [A/D]', w - 28, 42);
+
+                    if (r.gameOver) {
+                        ctx.fillStyle = 'rgba(0,0,0,0.75)';
+                        ctx.fillRect(220, 180, 520, 170);
+                        ctx.fillStyle = '#f87171';
+                        ctx.font = 'bold 34px sans-serif';
+                        ctx.textAlign = 'center';
+                        ctx.fillText('ÇARPIŞMA!', w / 2, 245);
+                        ctx.fillStyle = '#ffffff';
+                        ctx.font = '20px sans-serif';
+                        ctx.fillText('Tekrar yarışmak için [×] tuşuna basın', w / 2, 295);
+                    }
+                } else {
+                    const s = ps1System.shooter;
+                    ctx.fillStyle = '#050816';
+                    ctx.fillRect(0, 0, w, h);
+
+                    // Yıldızlar
+                    ctx.fillStyle = '#e2e8f0';
+                    for (let i = 0; i < 45; i++) {
+                        const sx = (i * 97) % w;
+                        const sy = (i * 53 + time * 140) % h;
+                        ctx.fillRect(sx, sy, 2.5, 2.5);
+                    }
+
+                    // Düşman Gemileri
+                    s.enemies.forEach(en => {
+                        if (!en.alive) return;
+                        ctx.fillStyle = '#f43f5e';
+                        ctx.beginPath();
+                        ctx.moveTo(en.x, en.y + 22);
+                        ctx.lineTo(en.x - 28, en.y - 16);
+                        ctx.lineTo(en.x + 28, en.y - 16);
+                        ctx.closePath();
+                        ctx.fill();
+                    });
+
+                    // Lazerler
+                    ctx.fillStyle = '#38bdf8';
+                    s.lasers.forEach(l => ctx.fillRect(l.x - 3, l.y - 16, 6, 18));
+
+                    // Oyuncu Uzay Gemisi
+                    ctx.fillStyle = '#f8fafc';
+                    ctx.beginPath();
+                    ctx.moveTo(s.shipX, s.shipY - 26);
+                    ctx.lineTo(s.shipX - 30, s.shipY + 18);
+                    ctx.lineTo(s.shipX + 30, s.shipY + 18);
+                    ctx.closePath();
+                    ctx.fill();
+
+                    ctx.fillStyle = '#38bdf8';
+                    ctx.font = 'bold 22px monospace';
+                    ctx.textAlign = 'left';
+                    ctx.fillText(`OMEGA STARFIGHTER // SKOR: ${s.score}`, 28, 42);
+                    ctx.textAlign = 'right';
+                    ctx.fillText('Hareket: [◀/▶]  Ateş: [× / □ / R1]', w - 28, 42);
+                }
+            }
+
+            // İnce CRT Scanline çizgileri
+            ctx.fillStyle = 'rgba(0, 0, 0, 0.14)';
+            for (let y = 0; y < h; y += 4) {
+                ctx.fillRect(0, y, w, 1.5);
+            }
+
+            tvTexture.needsUpdate = true;
+        }
+
+        /**
+         * ============================================================================
+         * 6. KONTROLLER, RAYCASTER KONSOL ETKİLEŞİMİ VE ANA DÖNGÜ
+         * ============================================================================
+         */
+        const startOverlay = document.getElementById('start-overlay');
+        const startBtn = document.getElementById('start-btn');
+        const btnPadMode = document.getElementById('btn-pad-mode');
+        const btnTvFocus = document.getElementById('btn-tv-focus');
+        const btnPower = document.getElementById('btn-power');
+        const btnLid = document.getElementById('btn-lid');
+        const btnSwapCd = document.getElementById('btn-swap-cd');
+        const btnSound = document.getElementById('btn-sound');
+        const padLabel = document.getElementById('pad-label');
+        const tvLabel = document.getElementById('tv-label');
+        const soundIcon = document.getElementById('sound-icon');
+        const crosshair = document.getElementById('crosshair');
+        const coordsDisplay = document.getElementById('coords-display');
+        const padControlsBar = document.getElementById('pad-controls-bar');
+        const joystickZone = document.getElementById('joystick-zone');
+
+        const raycaster = new THREE.Raycaster();
+        const pointerNDC = new THREE.Vector2();
+
+        function setPadFocus(focused) {
+            state.padFocused = focused;
+            if (focused) state.tvFocused = false;
+            padLabel.textContent = state.padFocused ? 'Yürümeye Dön [E]' : '🎮 Kumandayı Tut [E]';
+            tvLabel.textContent = state.tvFocused ? 'Geniş Bakış [V]' : '📺 TV Odak [V]';
+            crosshair.classList.toggle('hidden-mode', state.padFocused || state.tvFocused);
+            padControlsBar.classList.toggle('hidden', !state.padFocused);
+            joystickZone.classList.toggle('walk-visible', !state.padFocused);
+
+            if (state.padFocused && document.pointerLockElement === canvas) {
+                try { document.exitPointerLock(); } catch (e) {}
+            }
+        }
+
+        function toggleTvFocus() {
+            state.tvFocused = !state.tvFocused;
+            if (state.tvFocused) state.padFocused = false;
+            tvLabel.textContent = state.tvFocused ? 'Geniş Bakış [V]' : '📺 TV Odak [V]';
+            padLabel.textContent = state.padFocused ? 'Yürümeye Dön [E]' : '🎮 Kumandayı Tut [E]';
+            crosshair.classList.toggle('hidden-mode', state.padFocused || state.tvFocused);
+            padControlsBar.classList.toggle('hidden', !state.padFocused);
+        }
+
+        startBtn.addEventListener('click', () => {
+            sfx.init();
+            state.isPlaying = true;
+            startOverlay.style.opacity = '0';
+            setTimeout(() => { startOverlay.style.display = 'none'; }, 300);
+            if (canvas.requestPointerLock && window.innerWidth > 768) {
+                try { canvas.requestPointerLock(); } catch (e) {}
+            }
+        });
+
+        btnPadMode.addEventListener('click', (e) => { e.stopPropagation(); sfx.init(); setPadFocus(!state.padFocused); });
+        btnTvFocus.addEventListener('click', (e) => { e.stopPropagation(); sfx.init(); toggleTvFocus(); });
+        btnPower.addEventListener('click', (e) => { e.stopPropagation(); sfx.init(); state.powerOn ? powerOffConsole() : powerOnConsole(); });
+        btnLid.addEventListener('click', (e) => { e.stopPropagation(); sfx.init(); toggleCdLid(); });
+        btnSwapCd.addEventListener('click', (e) => { e.stopPropagation(); sfx.init(); swapDisc(); });
+        btnSound.addEventListener('click', (e) => {
+            e.stopPropagation();
+            sfx.init();
+            soundIcon.textContent = sfx.toggleMute() ? '🔇' : '🔊';
+        });
+
+        document.querySelectorAll('.p-touch-btn').forEach(btn => {
+            btn.addEventListener('pointerdown', (e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                sfx.init();
+                handlePadButton(btn.getAttribute('data-pbtn'));
+            });
+        });
+
+        window.addEventListener('keydown', (e) => {
+            if (!state.isPlaying) return;
+            sfx.init();
+
+            if (e.code === 'KeyE') { setPadFocus(!state.padFocused); return; }
+            if (e.code === 'KeyV') { toggleTvFocus(); return; }
+            if (e.code === 'KeyP') { state.powerOn ? powerOffConsole() : powerOnConsole(); return; }
+            if (e.code === 'KeyO') { toggleCdLid(); return; }
+            if (e.code === 'KeyC') { swapDisc(); return; }
+
+            if (state.padFocused) {
+                switch (e.code) {
+                    case 'ArrowUp': case 'KeyW': handlePadButton('up'); padInput.leftStickY = 1; break;
+                    case 'ArrowDown': case 'KeyS': handlePadButton('down'); padInput.leftStickY = -1; break;
+                    case 'ArrowLeft': case 'KeyA': handlePadButton('left'); padInput.leftStickX = -1; break;
+                    case 'ArrowRight': case 'KeyD': handlePadButton('right'); padInput.leftStickX = 1; break;
+                    case 'KeyZ': case 'Space': handlePadButton('cross'); break;
+                    case 'KeyX': handlePadButton('circle'); break;
+                    case 'KeyJ': handlePadButton('square'); break;
+                    case 'KeyI': handlePadButton('triangle'); break;
+                    case 'KeyQ': handlePadButton('l1'); break;
+                    case 'KeyR': handlePadButton('r1'); break;
+                    case 'Enter': handlePadButton('start'); break;
+                }
+            } else {
+                switch (e.code) {
+                    case 'KeyW': case 'ArrowUp': state.moveForward = true; padInput.leftStickY = 1; break;
+                    case 'KeyS': case 'ArrowDown': state.moveBackward = true; padInput.leftStickY = -1; break;
+                    case 'KeyA': case 'ArrowLeft': state.moveLeft = true; padInput.leftStickX = -1; break;
+                    case 'KeyD': case 'ArrowRight': state.moveRight = true; padInput.leftStickX = 1; break;
+                }
+            }
+        });
+
+        window.addEventListener('keyup', (e) => {
+            switch (e.code) {
+                case 'KeyW': case 'ArrowUp': state.moveForward = false; padInput.leftStickY = 0; break;
+                case 'KeyS': case 'ArrowDown': state.moveBackward = false; padInput.leftStickY = 0; break;
+                case 'KeyA': case 'ArrowLeft': state.moveLeft = false; padInput.leftStickX = 0; break;
+                case 'KeyD': case 'ArrowRight': state.moveRight = false; padInput.leftStickX = 0; break;
+            }
+        });
+
+        let isDragging = false;
+        let dragMoved = false;
+        let prevPointer = { x: 0, y: 0 };
+
+        canvas.addEventListener('pointerdown', (e) => {
+            if (!state.isPlaying) return;
+            sfx.init();
+            isDragging = true;
+            dragMoved = false;
+            prevPointer = { x: e.clientX, y: e.clientY };
+
+            if (!state.padFocused && !state.tvFocused && document.pointerLockElement !== canvas && window.innerWidth > 768) {
+                try { canvas.requestPointerLock(); } catch (err) {}
+            }
+        });
+
+        window.addEventListener('pointermove', (e) => {
+            if (!state.isPlaying) return;
+
+            if (!state.padFocused && !state.tvFocused && document.pointerLockElement === canvas) {
+                state.yaw -= e.movementX * CONFIG.LOOK_SENSITIVITY;
+                state.pitch -= e.movementY * CONFIG.LOOK_SENSITIVITY;
+                state.pitch = Math.max(-Math.PI / 2.2, Math.min(Math.PI / 2.2, state.pitch));
+            } else if (isDragging) {
+                const dx = e.clientX - prevPointer.x;
+                const dy = e.clientY - prevPointer.y;
+                if (Math.hypot(dx, dy) > 4) dragMoved = true;
+
+                if (state.padFocused) {
+                    state.padYawOffset = Math.max(-0.55, Math.min(0.55, state.padYawOffset + dx * 0.004));
+                    state.padPitchOffset = Math.max(-0.35, Math.min(0.35, state.padPitchOffset + dy * 0.004));
+                } else if (!state.tvFocused) {
+                    state.yaw -= dx * CONFIG.LOOK_SENSITIVITY * 1.6;
+                    state.pitch -= dy * CONFIG.LOOK_SENSITIVITY * 1.6;
+                    state.pitch = Math.max(-Math.PI / 2.2, Math.min(Math.PI / 2.2, state.pitch));
+                }
+                prevPointer = { x: e.clientX, y: e.clientY };
+            }
+        });
+
+        window.addEventListener('pointerup', (e) => {
+            if (isDragging && !dragMoved && state.isPlaying) {
+                const rect = canvas.getBoundingClientRect();
+                pointerNDC.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+                pointerNDC.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
+                raycaster.setFromCamera(pointerNDC, camera);
+
+                const hits = raycaster.intersectObjects([powerBtnMesh, openBtnMesh, resetBtnMesh, lidPivot.children[0], tvScreenMesh], false);
+                if (hits.length > 0) {
+                    const name = hits[0].object.name;
+                    if (name === 'PS1_POWER_BTN') {
+                        state.powerOn ? powerOffConsole() : powerOnConsole();
+                    } else if (name === 'PS1_OPEN_BTN' || name === 'PS1_CD_LID') {
+                        toggleCdLid();
+                    } else if (name === 'PS1_RESET_BTN') {
+                        resetConsole();
+                    } else if (name === 'PS1_TV_SCREEN') {
+                        toggleTvFocus();
+                    }
+                }
+            }
+            isDragging = false;
+        });
+
+        // Mobil Joystick
+        const joystickKnob = document.getElementById('joystick-knob');
+        let joyTouchId = null;
+
+        joystickZone.addEventListener('touchstart', (e) => {
+            e.stopPropagation();
+            const t = e.changedTouches[0];
+            joyTouchId = t.identifier;
+            updateJoystick(t.clientX, t.clientY);
+        }, { passive: false });
+
+        joystickZone.addEventListener('touchmove', (e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            for (let i = 0; i < e.changedTouches.length; i++) {
+                if (e.changedTouches[i].identifier === joyTouchId) {
+                    updateJoystick(e.changedTouches[i].clientX, e.changedTouches[i].clientY);
+                }
+            }
+        }, { passive: false });
+
+        joystickZone.addEventListener('touchend', (e) => {
+            e.stopPropagation();
+            joyTouchId = null;
+            state.joystickVector = { x: 0, y: 0 };
+            padInput.leftStickX = 0;
+            padInput.leftStickY = 0;
+            joystickKnob.style.transform = 'translate(0px, 0px)';
+        });
+
+        function updateJoystick(clientX, clientY) {
+            const rect = joystickZone.getBoundingClientRect();
+            const cx = rect.left + rect.width / 2;
+            const cy = rect.top + rect.height / 2;
+            const maxR = rect.width / 2 - 20;
+            let dx = clientX - cx;
+            let dy = clientY - cy;
+            const dist = Math.hypot(dx, dy);
+            if (dist > maxR) { dx = (dx / dist) * maxR; dy = (dy / dist) * maxR; }
+            joystickKnob.style.transform = `translate(${dx}px, ${dy}px)`;
+            state.joystickVector.x = dx / maxR;
+            state.joystickVector.y = dy / maxR;
+            padInput.leftStickX = state.joystickVector.x;
+            padInput.leftStickY = -state.joystickVector.y;
+        }
+
+        function animatePadHardware(dt) {
+            const rec = dt * 14;
+            ['up', 'down', 'left', 'right', 'triangle', 'circle', 'cross', 'square', 'analog'].forEach(k => {
+                padInput[k] = Math.max(0, padInput[k] - rec);
+                const m = padMeshes[k];
+                if (m) m.position.z = m.userData.baseZ - padInput[k] * 0.002;
+            });
+            ['l1', 'r1'].forEach(k => {
+                padInput[k] = Math.max(0, padInput[k] - rec);
+                const m = padMeshes[k];
+                if (m) m.position.y = m.userData.baseY - padInput[k] * 0.002;
+            });
+
+            if (padMeshes.leftStick) {
+                padMeshes.leftStick.rotation.y = THREE.MathUtils.lerp(padMeshes.leftStick.rotation.y, padInput.leftStickX * 0.35, dt * 15);
+                padMeshes.leftStick.rotation.x = THREE.MathUtils.lerp(padMeshes.leftStick.rotation.x, -padInput.leftStickY * 0.35, dt * 15);
+            }
+            if (padMeshes.rightStick) {
+                padMeshes.rightStick.rotation.y = THREE.MathUtils.lerp(padMeshes.rightStick.rotation.y, padInput.rightStickX * 0.35, dt * 15);
+                padMeshes.rightStick.rotation.x = THREE.MathUtils.lerp(padMeshes.rightStick.rotation.x, -padInput.rightStickY * 0.35, dt * 15);
+            }
+        }
+
+        function updateWorldAndPlayer(dt) {
+            // TV Odak Modu
+            state.tvFocusLerp = THREE.MathUtils.lerp(state.tvFocusLerp, state.tvFocused ? 1 : 0, dt * 8);
+
+            const forward = new THREE.Vector3(0, 0, -1).applyAxisAngle(new THREE.Vector3(0, 1, 0), state.yaw);
+            const right = new THREE.Vector3(1, 0, 0).applyAxisAngle(new THREE.Vector3(0, 1, 0), state.yaw);
+            const moveDir = new THREE.Vector3();
+
+            if (!state.padFocused && !state.tvFocused) {
+                if (state.moveForward) moveDir.add(forward);
+                if (state.moveBackward) moveDir.sub(forward);
+                if (state.moveRight) moveDir.add(right);
+                if (state.moveLeft) moveDir.sub(right);
+                if (Math.hypot(state.joystickVector.x, state.joystickVector.y) > 0.05) {
+                    moveDir.addScaledVector(forward, -state.joystickVector.y);
+                    moveDir.addScaledVector(right, state.joystickVector.x);
+                }
+            }
+
+            const isMoving = moveDir.lengthSq() > 0.001;
+            if (isMoving) {
+                moveDir.normalize();
+                camera.position.addScaledVector(moveDir, CONFIG.MOVE_SPEED * dt);
+                const limit = CONFIG.WORLD_SIZE / 2 - 1.5;
+                camera.position.x = Math.max(-limit, Math.min(limit, camera.position.x));
+                camera.position.z = Math.max(-limit, Math.min(limit, camera.position.z));
+                state.bobTimer += dt * CONFIG.BOB_SPEED;
+            } else {
+                state.bobTimer += dt * 2.0;
+            }
+
+            const walkY = CONFIG.PLAYER_HEIGHT + (isMoving ? Math.sin(state.bobTimer) * CONFIG.BOB_AMOUNT * 0.4 : 0);
+            camera.position.y = THREE.MathUtils.lerp(walkY, 1.66, state.tvFocusLerp);
+            camera.position.z = THREE.MathUtils.lerp(camera.position.z, 2.35, state.tvFocusLerp * 0.08);
+
+            camera.rotation.y = THREE.MathUtils.lerp(state.yaw, 0, state.tvFocusLerp);
+            camera.rotation.x = THREE.MathUtils.lerp(state.pitch, -0.02, state.tvFocusLerp);
+
+            // CD Kapağı Açılma Animasyonu
+            state.lidLerp = THREE.MathUtils.lerp(state.lidLerp, state.lidOpen ? -0.95 : 0, dt * 8);
+            lidPivot.rotation.x = state.lidLerp;
+
+            // DualShock Kumanda Konumu & Sallanma
+            state.padLerp = THREE.MathUtils.lerp(state.padLerp, state.padFocused ? 1 : 0, dt * 10);
+            const restPos = new THREE.Vector3(0.18, -0.17, -0.34);
+            const restRot = new THREE.Euler(-0.35, -0.22, 0.06);
+            const holdPos = new THREE.Vector3(0.0, -0.04, -0.23);
+            const holdRot = new THREE.Euler(-0.12 + state.padPitchOffset, state.padYawOffset, 0.0);
+
+            const sway = 1 - state.padLerp * 0.9;
+            const bobX = (isMoving ? Math.cos(state.bobTimer * 0.5) * 0.011 : Math.cos(state.bobTimer) * 0.0018) * sway;
+            const bobY = (isMoving ? Math.abs(Math.sin(state.bobTimer * 0.5)) * -0.011 : Math.sin(state.bobTimer) * 0.0018) * sway;
+
+            padGroup.position.lerpVectors(restPos, holdPos, state.padLerp);
+            padGroup.position.x += bobX;
+            padGroup.position.y += bobY;
+
+            padGroup.rotation.x = THREE.MathUtils.lerp(restRot.x, holdRot.x, state.padLerp);
+            padGroup.rotation.y = THREE.MathUtils.lerp(restRot.y, holdRot.y, state.padLerp);
+            padGroup.rotation.z = THREE.MathUtils.lerp(restRot.z, holdRot.z, state.padLerp);
+
+            coordsDisplay.textContent = `X: ${camera.position.x.toFixed(1)} Z: ${camera.position.z.toFixed(1)}`;
+        }
+
+        const clock = new THREE.Clock();
+        let lastTvDraw = 0;
+
+        function animate() {
+            requestAnimationFrame(animate);
+            const dt = Math.min(clock.getDelta(), 0.1);
+            state.time += dt;
+
+            updateWorldAndPlayer(dt);
+            animatePadHardware(dt);
+            updatePS1System(dt);
+
+            if (state.time - lastTvDraw > 0.033) {
+                renderTVScreen(state.time);
+                lastTvDraw = state.time;
+            }
+
+            renderer.render(scene, camera);
+        }
+
+        window.addEventListener('resize', () => {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        });
+
+        window.onload = function () {
+            setupLighting();
+            buildEnvironment();
+            buildDualShockController();
+            renderTVScreen(0);
+            animate();
+        };
+    </script>
+</body>
+</html>
